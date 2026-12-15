@@ -78,11 +78,139 @@ class Locked extends FakeShop {
   }
 }
 
+class RenewalShop extends FakeShop {
+  RenewalShop(this.expired) : super(empty(), cloud: true);
+  final bool expired;
+  @override
+  Future<Object?> run(String op, Data input) async {
+    if (op == 'transferPhoto') return photo;
+    if (op != 'network') return super.run(op, input);
+    if (input['path'].endsWith('/renewal')) {
+      expect(input['body']['days'], 90);
+      expect(input['body']['photo'], photo);
+      expect(input['body']['wallet'], 0);
+      expect(input['body']['config'], 7);
+      return {
+        'status': 200,
+        'body': {
+          'renewal': {
+            'days': 90,
+            'date': today,
+            'id': 'test',
+            'status': 'pending',
+          },
+        },
+      };
+    }
+    return {
+      'status': 200,
+      'body': {
+        'state': data,
+        'user': {
+          'name': 'Owner',
+          'shopName': 'FAST FIX',
+          'role': 'manager',
+          'expired': expired,
+          'billing': {
+            'version': 7,
+            'prices': {'30': 1000, '90': 2000},
+            'accounts': [
+              {'method': 'KPay', 'phone': '09000000000', 'name': 'TEST'},
+            ],
+          },
+          'plan': 'free',
+        },
+      },
+    };
+  }
+}
+
 void main() {
+  for (final expired in [false, true]) {
+    testWidgets('Manager requests 90 days, expired=$expired', (t) async {
+      await t.pumpWidget(FastFixApp(services: RenewalShop(expired)));
+      await t.pumpAndSettle();
+      Future<void> tap(String label) async {
+        if (find.text(label).evaluate().isEmpty) {
+          await t.scrollUntilVisible(
+            find.text(label),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+        }
+        final f = find.text(label).last;
+        await Scrollable.ensureVisible(t.element(f), alignment: .5);
+        await t.pump(const Duration(milliseconds: 400));
+        await t.tap(f);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+      }
+
+      if (!expired) {
+        await tap('အခပေးအစီအစဉ် ဝင်မည်');
+      } else {
+        expect(find.text('ယနေ့ ဆိုင်အခြေအနေ'), findsNothing);
+      }
+      await tap('၉၀ ရက်  •  ၂,၀၀၀ ကျပ်');
+      final submit = find.text('အခပေးအစီအစဉ် တောင်းဆိုမည်');
+      await t.scrollUntilVisible(
+        submit,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        t
+            .widget<FilledButton>(
+              find.ancestor(of: submit, matching: find.byType(FilledButton)),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tap('ငွေလွှဲပုံ ရွေးမည်');
+      await tap('အခပေးအစီအစဉ် တောင်းဆိုမည်');
+      await tap('အတည်ပြုမည်');
+      expect(find.text('အတည်ပြုချက် စောင့်နေသည်'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'Remote appearance changes the existing home without losing navigation',
+    (t) async {
+      addTearDown(() {
+        appearance.value = {};
+      });
+      await t.pumpWidget(FastFixApp(services: FakeShop(empty())));
+      await t.pumpAndSettle();
+      final sync = AppearanceSync();
+      sync.apply({
+        'version': 1,
+        'settings': {
+          'theme': 2,
+          'name': 'Example Shop',
+          'radius': 0,
+          'notice': 'Updated',
+          'logo': '',
+        },
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Example Shop'), findsOneWidget);
+      expect(find.text('Updated'), findsOneWidget);
+      expect(corner(16), 0);
+      expect(plum, Color(palette[2]));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Sign in requires no server address', (t) async {
     await t.pumpWidget(FastFixApp(services: FakeShop(empty())));
     await t.pumpAndSettle();
     await t.tap(find.text('ရှင်'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('အွန်လိုင်း ဆိုင်အကောင့် ဝင်မည်'),
+      150,
+    );
     await t.pumpAndSettle();
     await t.tap(find.text('အွန်လိုင်း ဆိုင်အကောင့် ဝင်မည်'));
     await t.pumpAndSettle();

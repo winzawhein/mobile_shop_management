@@ -122,16 +122,49 @@ extension _Accounts on _Shop {
               session = a;
               state = r['state'];
               account = a['user'];
-              go('home');
+              if (d['subscribe'] == true && manager) {
+                go('subscription', {}, 'settings');
+              } else {
+                go('home');
+              }
             }),
           ]),
         ];
       case 'settings':
         return [
           heading('အကောင့်နှင့် ဆက်တင်'),
+          if (manager) subscriptionLink('settings'),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            button(
+              'ပင်မစာမျက်နှာတွင် ဖြတ်လမ်းထည့်ရန်',
+              () async {
+                final ok = await homeShortcut(pin: true);
+                if (mounted) {
+                  toast(
+                    ok
+                        ? 'ဖြတ်လမ်းရှိပြီးသားဆိုလျှင် ပုံနှင့်အမည်ကို ပြင်ထားပါသည်။ မရှိသေးလျှင် ထည့်ရန် အတည်ပြုပေးပါ။'
+                        : 'ဤဖုန်းတွင် ဖြတ်လမ်းထည့်၍ မရပါ။',
+                  );
+                }
+              },
+              Icons.add_to_home_screen,
+              true,
+            ),
           card([
             heading(account['shopName'] ?? 'ဖုန်းဆိုင်'),
             info(account['name'], manager ? 'ဆိုင်ရှင်' : 'ဝန်ထမ်း'),
+            if (cloud) ...[
+              info(
+                'အသုံးပြုခွင့်',
+                {
+                  'free': 'အခမဲ့',
+                  'trial': 'အစမ်းသုံး',
+                  'subscription': 'အခပေး',
+                }[account['plan']],
+              ),
+              if (account['until'] != null)
+                info('နောက်ဆုံးသုံးနိုင်ရက်', dateLabel(account['until'])),
+            ],
             Text(cloud ? 'ချိတ်ဆက်ထားသော ဆိုင်စာရင်း' : 'ဤဖုန်းပေါ်မှ စာရင်း'),
           ], lavender),
           button(
@@ -141,19 +174,21 @@ extension _Accounts on _Shop {
             true,
           ),
           if (manager) ...[
-            button(
-              'စာရင်းမိတ္တူ',
-              () => go('export', {}, 'settings'),
-              Icons.backup_outlined,
-              true,
-            ),
+            if (allowed('backup'))
+              button(
+                'စာရင်းမိတ္တူ',
+                () => go('export', {}, 'settings'),
+                Icons.backup_outlined,
+                true,
+              ),
             button(
               'လုပ်ဆောင်မှု မှတ်တမ်း',
               () => go('audit', {}, 'settings'),
               Icons.history,
               true,
             ),
-            if (cloud) task('ဝန်ထမ်းများ', () => team(), Icons.group_outlined),
+            if (cloud && allowed('team'))
+              task('ဝန်ထမ်းများ', () => team(), Icons.group_outlined),
           ],
           if (cloud) ...[
             task('ဆိုင်စာရင်း ပြန်ယူမည်', () => refresh(true), Icons.sync),
@@ -166,6 +201,12 @@ extension _Accounts on _Shop {
               'အွန်လိုင်း ဆိုင်အကောင့် ဝင်မည်',
               () => go('login', {}, 'settings'),
               Icons.cloud_outlined,
+            ),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            task(
+              'ဗားရှင်းအသစ် စစ်မည်',
+              () => updates._check(this, manual: true),
+              Icons.system_update,
             ),
           if (hasPin)
             task('ယခု ပိတ်မည်', () => forget(true), Icons.lock_outline),

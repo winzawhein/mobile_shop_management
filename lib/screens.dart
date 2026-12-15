@@ -42,7 +42,7 @@ extension _Screens on _Shop {
         : money(p['amount']);
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(corner(16)),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         leading: CircleAvatar(
@@ -67,7 +67,7 @@ extension _Screens on _Shop {
           constraints: const BoxConstraints(maxWidth: 105),
           child: Text(
             tail,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
               color: plum,
@@ -96,13 +96,16 @@ extension _Screens on _Shop {
         manager ? 'ဆိုင်ရှင် မြင်ကွင်း' : 'ဝန်ထမ်း မြင်ကွင်း',
         dateLabel(today),
       ),
+      if (manager) subscriptionLink('home'),
+      if ((appearance.value['notice'] ?? '') != '')
+        card([Text(appearance.value['notice'])], lavender),
       heading('ယနေ့ ဆိုင်အခြေအနေ', 22),
       Container(
         padding: const EdgeInsets.all(21),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-            colors: [plum, Color(0xff724b91)],
+          borderRadius: BorderRadius.circular(corner(24)),
+          gradient: LinearGradient(
+            colors: [plum, Color.lerp(plum, Colors.white, .25)!],
             end: Alignment.bottomRight,
           ),
         ),
@@ -160,7 +163,14 @@ extension _Screens on _Shop {
         ], gold),
       ),
       heading('စာရင်းအသစ်', 16),
-      _quickActions(),
+      if (allowed('sales') && allowed('repairs'))
+        _quickActions()
+      else if (allowed('sales'))
+        button('အရောင်းတင်မည်', () => go('sale', {}, 'sales'))
+      else if (allowed('repairs'))
+        button(actions['repair']!, () => go('repair', {}, 'jobs'))
+      else
+        const Text('စာရင်းအသစ်တင်ခွင့် ပိတ်ထားပါသည်။'),
       section('လုပ်ဆောင်ဆဲ ပြင်ဆင်မှု · ${mm(jobs.length)}', 'jobs'),
       if (jobs.isEmpty) blank,
       for (final j in jobs.take(3)) record('jobs', j),
@@ -213,7 +223,7 @@ extension _Screens on _Shop {
           'search': 'ရှာဖွေရန်',
         }[key]!,
       ),
-      if (key == 'sales') ...[
+      if (key == 'sales' && allowed('sales')) ...[
         button('အရောင်းသစ်', () => go('sale', {}, key), Icons.add),
         Wrap(
           spacing: 8,
@@ -226,9 +236,9 @@ extension _Screens on _Shop {
           ],
         ),
       ],
-      if (key == 'jobs')
+      if (key == 'jobs' && allowed('repairs'))
         button(actions['repair']!, () => go('repair', {}, key), Icons.add),
-      if (key == 'products' && manager)
+      if (key == 'products' && manager && allowed('stock'))
         button('ပစ္စည်းအဝင် / အထွက်', () => go('stockNew', {}, key), Icons.add),
       field('query', 'အမည်၊ မော်ဒယ်၊ စက်နံပါတ်၊ ဘောက်ချာ၊ ရက်စွဲ'),
       if (key != 'search')
@@ -276,7 +286,8 @@ extension _Screens on _Shop {
     ]..sort((a, b) => b['date'].compareTo(a['date']));
     return [
       heading('ငွေစာရင်းချုပ်'),
-      button(actions['cash']!, () => go('cash', {}, 'reports'), Icons.add),
+      if (allowed('cash'))
+        button(actions['cash']!, () => go('cash', {}, 'reports'), Icons.add),
       chips('tab', {'day': 'ယနေ့', 'month': 'ဒီလ', 'custom': 'ရက်စွဲရွေး'}),
       if (tab == 'custom') ...[date('start', 'စရက်'), date('end', 'ဆုံးရက်')],
       if (start.compareTo(end) > 0)
@@ -321,7 +332,7 @@ extension _Screens on _Shop {
             info('အနည်းဆုံး လက်ကျန်', mm(p['limit'])),
           ],
         ]),
-        if (manager)
+        if (manager && allowed('stock'))
           for (final type in ['stockMove', 'stockPrice'])
             button(actions[type]!, () {
               go(type, {}, 'products');
@@ -360,7 +371,7 @@ extension _Screens on _Shop {
             info('အမြတ်', money(total - p['cost'])),
           ],
         ]),
-        if (job && active(p))
+        if (job && active(p) && allowed('repairs'))
           for (final a in ['repairWork', 'repairStatus', 'delivery'])
             button(
               actions[a]!,
@@ -417,7 +428,7 @@ extension _Screens on _Shop {
         child: ColoredBox(
           color: Colors.white,
           child: card([
-            Image.asset(brand, height: 56),
+            logo(56),
             heading(account['shopName'] ?? 'ဖုန်းဆိုင်'),
             info('ဘောက်ချာနံပါတ်', p['id']),
             info('ရက်စွဲ', dateLabel(p['delivered'] ?? p['date'])),

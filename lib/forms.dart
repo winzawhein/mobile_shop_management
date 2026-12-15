@@ -1,26 +1,5 @@
 part of 'main.dart';
 
-String compress(String data) {
-  final original = img.decodeImage(base64Decode(data));
-  if (original == null) throw const ShopFailure('photo');
-  final source = img.bakeOrientation(original);
-  for (final side in [1280, 960, 720, 480]) {
-    final wide = source.width >= source.height;
-    final scaled = source.width <= side && source.height <= side
-        ? source
-        : img.copyResize(
-            source,
-            width: wide ? side : null,
-            height: wide ? null : side,
-          );
-    final bytes = img.encodeJpg(scaled, quality: 78);
-    if (bytes.length <= 314900) {
-      return 'data:image/jpeg;base64,${base64Encode(bytes)}';
-    }
-  }
-  throw const ShopFailure('photo');
-}
-
 Widget picture(String uri) => Image.memory(
   base64Decode(uri.split(',').last),
   height: 210,
@@ -228,7 +207,7 @@ extension _Forms on _Shop {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     decoration: BoxDecoration(
                       color: i == step ? plum : lavender,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(corner(12)),
                     ),
                     child: Text(
                       '${mm(i + 1)} $label',

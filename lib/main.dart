@@ -1,6 +1,7 @@
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'dart:async';
+import 'dart:io' show HttpClient;
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -8,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:image/image.dart' as img;
 
 import 'ledger.dart';
 import 'shop_services.dart';
@@ -16,10 +16,11 @@ part 'screens.dart';
 part 'forms.dart';
 part 'account.dart';
 
-const plum = Color(0xff392457),
-    paper = Color(0xfff7f4fc),
-    lavender = Color(0xffeee4ff),
-    gold = Color(0xfffcf2d0);
+part 'appearance.dart';
+part 'updates.dart';
+part 'subscription.dart';
+
+const gold = Color(0xfffcf2d0);
 const brand = 'assets/fast_fix/fast-fix-brand.png';
 const labels = {
   'home': 'ပင်မ',
@@ -49,6 +50,7 @@ const publishableKey = String.fromEnvironment(
   defaultValue: 'sb_publishable_OjoCH4Yt6-vxrefhWt0Dog_T1PuKcE_',
 );
 const errors = {
+  'billing_changed': 'ဈေးနှုန်း သို့မဟုတ် ငွေလက်ခံအကောင့် ပြောင်းထားပါသည်။ ငွေလွှဲပြီးပါက ထပ်မလွှဲဘဲ စီမံသူထံ ဆက်သွယ်ပါ။',
   'config': 'အွန်လိုင်းဆိုင်ကို ချိတ်ဆက်ရန် ပြင်ဆင်နေဆဲပါ။',
   'credentials': 'အကောင့် သို့မဟုတ် စကားဝှက် မှားနေပါသည်။',
   'pin': 'ကုဒ်မမှန်ပါ။ ပြန်ထည့်ပါ။',
@@ -70,35 +72,52 @@ class FastFixApp extends StatelessWidget {
   const FastFixApp({super.key, this.services});
   final ShopServices? services;
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    locale: const Locale('my'),
-    supportedLocales: const [Locale('my')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    title: 'FAST FIX',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: plum, primary: plum),
-      scaffoldBackgroundColor: paper,
-      appBarTheme: const AppBarTheme(backgroundColor: paper),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)),
-        enabledBorder: OutlineInputBorder(
-          borderSide: const BorderSide(color: Color(0xffded4ec)),
-          borderRadius: BorderRadius.circular(13),
+  Widget build(BuildContext context) => ValueListenableBuilder<Data>(
+    valueListenable: appearance,
+    builder: (_, settings, child) => MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('my'),
+      supportedLocales: const [Locale('my')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      title: appName,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: plum, primary: plum),
+        scaffoldBackgroundColor: paper,
+        appBarTheme: AppBarTheme(backgroundColor: paper),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(corner(14)),
+            ),
+          ),
         ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 50),
+        chipTheme: ChipThemeData(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(corner(10)),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(corner(13)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderSide: const BorderSide(color: Color(0xffded4ec)),
+            borderRadius: BorderRadius.circular(corner(13)),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 50),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(corner(14)),
+            ),
           ),
         ),
       ),
+      home: Shop(services),
     ),
-    home: Shop(services),
   );
 }
 
@@ -119,6 +138,17 @@ class _Shop extends State<Shop> {
   int generation = 0;
   final receipt = GlobalKey();
   Timer? timer;
+  final updates = UpdateCheck();
+  final branding = AppearanceSync();
+  Timer? brandTimer;
+  bool allowed(String key) => !cloud || account['features']?[key] != false;
+  bool canOpen(String action) => allowed(switch (action) {
+    'sale' => 'sales',
+    'repair' || 'repairWork' || 'repairStatus' || 'delivery' => 'repairs',
+    'stockNew' || 'stockMove' || 'stockPrice' => 'stock',
+    'export' => 'backup',
+    _ => action,
+  });
   bool get manager => account['role'] == 'manager';
   bool get cloud => session.isNotEmpty;
   List<Data> list(String k) => rows(state, k);
@@ -145,6 +175,7 @@ class _Shop extends State<Shop> {
   @override
   void dispose() {
     timer?.cancel();
+    brandTimer?.cancel();
     super.dispose();
   }
 
@@ -153,6 +184,10 @@ class _Shop extends State<Shop> {
   }
 
   void go(String name, [Data? draft, String? back]) {
+    if (!canOpen(name)) {
+      toast(errors['forbidden']!);
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     draw(() {
       generation++;
@@ -195,6 +230,7 @@ class _Shop extends State<Shop> {
       if (code == 'unauthorized' && cloud && page != 'login') {
         await forget();
       }
+      if (code == 'billing_changed') await refresh();
       if (code == 'conflict') {
         await refresh();
         go('home');
@@ -269,6 +305,9 @@ class _Shop extends State<Shop> {
         }));
       }
     }
+    if (path == 'state' || path.startsWith('state?')) {
+      path += path.contains('?') ? '&renew=1' : '?renew=1';
+    }
     if (path == 'logout') {
       return request('/auth/v1/logout?scope=local', {}, a['token']);
     }
@@ -277,6 +316,18 @@ class _Shop extends State<Shop> {
 
   Future<void> start() async {
     service = widget.services ?? await ShopServices.open();
+    if (widget.services == null) {
+      unawaited(branding.sync(service));
+      unawaited(updates._check(this));
+      brandTimer?.cancel();
+      brandTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          unawaited(branding.sync(service));
+          unawaited(updates._check(this));
+        }
+      });
+    }
     boot = await call('boot');
     if (boot['pin'] == true) {
       go('unlock');
@@ -330,10 +381,24 @@ class _Shop extends State<Shop> {
     syncing = true;
     final a = session;
     try {
-      final r = await api('state?version=${state['version']}');
+      final r = await api(
+        expired ? 'state' : 'state?version=${state['version']}',
+      );
       if (session != a) return;
       if (r['user']['role'] != account['role']) {
         throw const ShopFailure('unauthorized');
+      }
+      if (expired != (r['user']['expired'] == true)) {
+        account = r['user'];
+        state = r['state'] ?? empty();
+        pending = null;
+        staff = [];
+        go('home');
+        return;
+      }
+      if (!mapEquals(account, r['user'])) {
+        draw(() => account = r['user']);
+        if (!canOpen(page)) go('home');
       }
       if (r['state'] != null && r['state']['version'] >= state['version']) {
         draw(() => state = r['state']);
@@ -537,6 +602,24 @@ class _Shop extends State<Shop> {
 
   @override
   Widget build(BuildContext context) {
+    if (expired) {
+      return Scaffold(
+        body: SafeArea(
+          child: AbsorbPointer(
+            absorbing: busy,
+            child: ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                logo(52),
+                if (busy) const LinearProgressIndicator(),
+                for (final w in subscriptionScreen())
+                  Padding(padding: const EdgeInsets.only(top: 14), child: w),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final open = account.isNotEmpty;
     final nav = [
       'home',
@@ -554,6 +637,7 @@ class _Shop extends State<Shop> {
         ? parent
         : 'home';
     final body = switch (page) {
+      'subscription' => subscriptionScreen(),
       'home' => homeScreen(),
       'sales' || 'jobs' || 'products' || 'search' => browse(),
       'detail' => details(),
@@ -573,12 +657,7 @@ class _Shop extends State<Shop> {
               ? AppBar(
                   automaticallyImplyLeading: false,
                   leading: top ? null : BackButton(onPressed: back),
-                  title: Image.asset(
-                    brand,
-                    height: 40,
-                    width: 135,
-                    fit: BoxFit.contain,
-                  ),
+                  title: logo(40),
                   actions: open
                       ? [
                           IconButton(
@@ -614,7 +693,7 @@ class _Shop extends State<Shop> {
                       if (!open && top)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 42),
-                          child: Image.asset(brand, height: 82),
+                          child: logo(82),
                         ),
                       for (final w in body)
                         Padding(
@@ -673,7 +752,7 @@ Widget card(List<Widget> children, [Color color = Colors.white]) => Container(
   padding: const EdgeInsets.all(15),
   decoration: BoxDecoration(
     color: color,
-    borderRadius: BorderRadius.circular(19),
+    borderRadius: BorderRadius.circular(corner(19)),
   ),
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,

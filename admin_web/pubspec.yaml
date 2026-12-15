@@ -1,0 +1,26 @@
+name: fast_fix_admin
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  http: ^1.5.0
+  file_selector: ^1.1.0
+  image: ^4.5.4
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo.png
+    - assets/OFL.txt
+  fonts:
+    - family: Noto Myanmar
+      fonts:
+        - asset: assets/Myanmar.ttf

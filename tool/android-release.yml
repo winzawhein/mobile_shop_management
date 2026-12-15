@@ -1,0 +1,64 @@
+name: Android brand release
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-brand
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'winzawhein/mobile_shop_management'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          node -e 'const s=require("fs").readFileSync("lib/main.dart","utf8");const [u,k]=[...s.matchAll(/defaultValue: .(https:\/\/[^\x27]+\.supabase\.co|sb_publishable_[\w-]+)/g)].map(x=>x[1]);console.log(JSON.stringify({SUPABASE_URL:u,SUPABASE_PUBLISHABLE_KEY:k}))' > supabase.local.json
+          node tool/check-brand.mjs
+      - if: steps.check.outputs.build == 'true'
+        env:
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          set -eu
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          git clone -q --depth 1 --branch 3.47.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = d3b14c876900e553bc736ca19295fc09e3853e8e
+          export PATH="$RUNNER_TEMP/flutter/bin:$JAVA_HOME/bin:$PATH"
+          flutter pub get --enforce-lockfile
+          dart tool/brand.dart "$RUNNER_TEMP/brand.json"
+          flutter test --no-pub
+          flutter build apk --release --no-pub --build-number="$CODE"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -f -P 16 4 build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/aligned.apk"
+      - if: steps.check.outputs.build == 'true'
+        env:
+          STORE: ${{ secrets.FAST_FIX_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.FAST_FIX_KEY_PASSWORD }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          trap 'rm -f signing.p12' EXIT
+          printf '%s' "$STORE" | base64 -d > signing.p12
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" sign --ks signing.p12 --ks-key-alias phone-shop --ks-pass env:PASS --key-pass env:PASS --out mobile-shop.apk aligned.apk
+          "$tools/apksigner" verify --print-certs mobile-shop.apk | grep -F 'SHA-256 digest: 96178a787fdc29a26b7dfa3685aee08100fa62b0196f2ee3b7da300e47bacd45'
+          "$tools/aapt2" dump badging mobile-shop.apk | grep -F "package: name='com.phoneyone.shop' versionCode='$CODE'"
+      - if: steps.check.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          gh release create "android-$CODE" "$RUNNER_TEMP/mobile-shop.apk" "$RUNNER_TEMP/update.json" --target "$GITHUB_SHA" --title "Android $CODE" --notes "Android app update" --latest

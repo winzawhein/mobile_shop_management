@@ -1,3 +1,5 @@
+import 'package:image/image.dart' as img;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -27,6 +29,27 @@ Uint8List _derivePin((String, Uint8List) secret) {
   final derivator = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
     ..init(Pbkdf2Parameters(secret.$2, 150000, 32));
   return derivator.process(Uint8List.fromList(utf8.encode(secret.$1)));
+}
+
+String compress(String data) {
+  final original = img.decodeImage(base64Decode(data));
+  if (original == null) throw const ShopFailure('photo');
+  final source = img.bakeOrientation(original);
+  for (final side in [1280, 960, 720, 480]) {
+    final wide = source.width >= source.height;
+    final scaled = source.width <= side && source.height <= side
+        ? source
+        : img.copyResize(
+            source,
+            width: wide ? side : null,
+            height: wide ? null : side,
+          );
+    final bytes = img.encodeJpg(scaled, quality: 78);
+    if (bytes.length <= 314900) {
+      return 'data:image/jpeg;base64,${base64Encode(bytes)}';
+    }
+  }
+  throw const ShopFailure('photo');
 }
 
 class ShopServices {
@@ -221,6 +244,21 @@ class ShopServices {
         };
       });
 
+  Future<Map<String, dynamic>> fetchAppearance(
+    String base,
+    String key,
+    int version,
+  ) async {
+    final r = await _network({
+      'base': base,
+      'key': key,
+      'path': '/rest/v1/rpc/ff_appearance',
+      'body': {'known': version},
+    }) as Map;
+    if (r['status'] != 200) throw const ShopFailure('network');
+    return r['body'];
+  }
+
   Future<Object?> _network(Map<String, dynamic> input) async {
     if (input['base'] == '' || !input['key'].startsWith('sb_publishable_')) {
       throw const ShopFailure('config');
@@ -232,8 +270,9 @@ class ShopServices {
         base.userInfo.isNotEmpty ||
         base.hasFragment ||
         base.hasQuery ||
-        !RegExp(r'^/(auth/v1/|functions/v1/fast-fix/)[a-zA-Z0-9_?&=./-]+$')
-            .hasMatch(route) ||
+        route != '/rest/v1/rpc/ff_appearance' &&
+            !RegExp(r'^/(auth/v1/|functions/v1/fast-fix/)[a-zA-Z0-9_?&=./-]+$')
+                .hasMatch(route) ||
         route.contains('..')) {
       throw const ShopFailure('invalid');
     }
@@ -379,6 +418,9 @@ class ShopServices {
       case 'import':
         _requireLocal();
         return _import();
+      case 'transferPhoto':
+        final raw = await _pickPhoto(false);
+        return raw == null ? null : await compute(compress, raw);
       case 'pickPhoto':
         return _pickPhoto(input['camera'] == true);
       default:

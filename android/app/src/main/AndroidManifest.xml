@@ -3,9 +3,9 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:label="FAST FIX"
+        android:label="@string/shop_name"
         android:name="${applicationName}"
-        android:icon="@drawable/fast_fix_icon">
+        android:icon="@drawable/shop_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -3,3 +3,7 @@ project_id = "fast-fix"
 [functions.fast-fix]
 # The function checks every caller using auth.getUser before any data access.
 verify_jwt = false
+
+[functions.shop-admin]
+# Verified with Auth and the private admin allowlist in the handler.
+verify_jwt = false

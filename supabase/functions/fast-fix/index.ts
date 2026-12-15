@@ -1,3 +1,4 @@
+import jpeg from "npm:jpeg-js@0.4.4";
 import { createClient } from "npm:@supabase/supabase-js@2.95.3";
 import domain from "./domain.mjs";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
@@ -33,7 +34,7 @@ Deno.serve(async (req) => {
     ).maybeSingle();
     if (member.error) fail("operation");
     const actor = member.data;
-    if (!actor) fail("unauthorized");
+    if (!actor || actor.admin_blocked) fail("unauthorized");
     const shop = actor.shop, manager = actor.role === "manager";
     const { pathname, searchParams } = new URL(req.url);
     const route = pathname.split("/fast-fix/").pop();
@@ -41,16 +42,50 @@ Deno.serve(async (req) => {
     const current = async () =>
       value(await db.from("ff_shops").select("*").eq("id", shop).single());
     const row = await current();
+    if (!row.enabled) fail("unauthorized");
+    const expired = Boolean(row.valid_until && row.valid_until < domain.date());
+    if (route === "renewal") {
+      if (!manager || !["request","withdraw"].includes(body?.action)) fail("forbidden");
+      let image=null;
+      if(body.action==="request"){
+        if(typeof body.photo!=="string"||!body.photo.startsWith(prefix)||body.photo.length>420000)fail("photo");
+        image=body.photo.slice(prefix.length);
+        try{
+          const data=decodeBase64(image);
+          if(data[0]!==255||data[1]!==216||data.at(-2)!==255||data.at(-1)!==217)fail("photo");
+          const decoded=jpeg.decode(data,{useTArray:true,maxResolutionInMP:2,maxMemoryUsageInMB:48,tolerantDecoding:false});
+          if(decoded.width<32||decoded.height<32)fail("photo");
+        }catch{fail("photo");}
+        if(!Number.isInteger(body.wallet)||!Number.isInteger(body.config))fail("invalid");
+      }
+      const result = await db.rpc("ff_paid_renew", {a:user.id,sid:shop,op:body.action,
+        days:body.days??null,ticket:body.ticket??null,expected:null,config:body.config??null,wallet:body.wallet??null,image_data:image});
+      if(result.error)fail(["billing_changed","conflict"].includes(result.error.message)?result.error.message:"invalid");
+      return response({renewal:result.data});
+    }
+    if (expired && !(manager && route==="state" && searchParams.get("renew")==="1")) fail("unauthorized");
+    const flags = row.features ?? {};
+    if (route === "staff" && flags.team === false) fail("forbidden");
+    if (route === "backup" && flags.backup === false) fail("forbidden");
+    if (route === "change") {
+      const t = String(body?.type);
+      const feature = t === "sale" ? "sales" : t.startsWith("stock") ? "stock" : t === "cash" ? "cash" : "repairs";
+      if (flags[feature] === false) fail("forbidden");
+    }
     const state = row.ledger ?? domain.empty();
     const profile = {
       id: actor.id,
       name: actor.name,
       role: actor.role,
-      shopName: row.name,
+      billing:manager&&route==="state"&&searchParams.get("renew")==="1"
+        ?value(await db.from("ff_billing").select("version,prices,accounts").single()):null,
+      expired, renewal:manager ? row.renewal : null,
+      shopName: row.name, plan: row.plan, until: row.valid_until, features: row.features,
       shop,
     };
     const view = (s: typeof state) => domain.view(s, actor.role);
     if (route === "state") {
+      if (expired) return response({state:domain.empty(),user:profile});
       if (searchParams.get("version") === String(row.revision)) {
         return response({ unchanged: true, user: profile });
       }
