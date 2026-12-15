@@ -40,7 +40,17 @@ const actions = {
   'stockPrice': 'ဈေးနှုန်းပြင်ရန်',
   'cash': 'ငွေစာရင်းသစ်',
 };
+const projectUrl = String.fromEnvironment(
+  'SUPABASE_URL',
+  defaultValue: 'https://tzmmqezyghnigtvvyykw.supabase.co',
+);
+const publishableKey = String.fromEnvironment(
+  'SUPABASE_PUBLISHABLE_KEY',
+  defaultValue: 'sb_publishable_OjoCH4Yt6-vxrefhWt0Dog_T1PuKcE_',
+);
 const errors = {
+  'config': 'အွန်လိုင်းဆိုင်ကို ချိတ်ဆက်ရန် ပြင်ဆင်နေဆဲပါ။',
+  'credentials': 'အကောင့် သို့မဟုတ် စကားဝှက် မှားနေပါသည်။',
   'pin': 'ကုဒ်မမှန်ပါ။ ပြန်ထည့်ပါ။',
   'photo': 'အထောက်အထား ဓာတ်ပုံ ထည့်ပါ။',
   'stock': 'လက်ကျန် မလုံလောက်ပါ။',
@@ -195,21 +205,74 @@ class _Shop extends State<Shop> {
     }
   }
 
-  Future<Data> api(String path, [Data? body, Data? auth]) async {
-    final a = auth ?? session;
+  Future<Data> request(String route, Data? body, [String? token]) async {
     dynamic r;
     try {
       r = await call('network', {
-        'path': '/api/$path',
-        'base': a['base'],
-        'token': a['token'],
+        'path': route,
+        'base': projectUrl,
+        'key': publishableKey,
+        'token': token,
         'body': ?body,
       });
+    } on ShopFailure {
+      rethrow;
     } catch (_) {
       throw const ShopFailure('network');
     }
-    if (r['status'] != 200) throw ShopFailure(r['body']['error'] ?? 'network');
+    if (r['status'] >= 500) throw const ShopFailure('network');
+    if (r['status'] >= 400) {
+      if (route.startsWith('/auth/')) {
+        throw ShopFailure(
+          route.endsWith('password') ? 'credentials' : 'unauthorized',
+        );
+      }
+      throw ShopFailure(
+        r['status'] == 401 ? 'unauthorized' : r['body']['error'] ?? 'operation',
+      );
+    }
     return r['body'];
+  }
+
+  Future<Data> tokens(String grant, Data body) async {
+    final r = await request('/auth/v1/token?grant_type=$grant', body);
+    return {
+      'token': r['access_token'],
+      'refresh': r['refresh_token'],
+      'expires':
+          r['expires_at'] ??
+          DateTime.now().millisecondsSinceEpoch ~/ 1000 + r['expires_in'],
+    };
+  }
+
+  Future<void>? renewing;
+  Future<void> renew(Data a) async {
+    final updated = await tokens('refresh_token', {
+      'refresh_token': a['refresh'],
+    });
+    if (!identical(a, session)) throw const ShopFailure('unauthorized');
+    a.addAll(updated);
+    await call('storeSession', {'session': a});
+  }
+
+  Future<Data> api(String path, [Data? body, Data? auth]) async {
+    final a = auth ?? session;
+    if (a['expires'] <= DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60) {
+      if (auth != null) {
+        a.addAll(
+          await tokens('refresh_token', {'refresh_token': a['refresh']}),
+        );
+        await call('storeSession', {'session': a});
+      } else {
+        await (renewing ??= renew(a).whenComplete(() {
+          renewing = null;
+        }));
+      }
+    }
+    if (path == 'logout') {
+      return request('/auth/v1/logout?scope=local', {}, a['token']);
+    }
+    return request('/functions/v1/fast-fix/$path', body, a['token']);
   }
 
   Future<void> start() async {
@@ -232,10 +295,11 @@ class _Shop extends State<Shop> {
         go('welcome');
         return;
       }
-      go('login', {'base': a['base'], 'login': a['login']}, 'welcome');
+      go('login', {'login': a['login']}, 'welcome');
+      if (a['project'] != projectUrl) return;
       final r = await api('state', null, a);
       session = a;
-      account = a['user'];
+      account = r['user'];
       state = r['state'];
       go('home');
     } else {
@@ -268,6 +332,9 @@ class _Shop extends State<Shop> {
     try {
       final r = await api('state?version=${state['version']}');
       if (session != a) return;
+      if (r['user']['role'] != account['role']) {
+        throw const ShopFailure('unauthorized');
+      }
       if (r['state'] != null && r['state']['version'] >= state['version']) {
         draw(() => state = r['state']);
       }

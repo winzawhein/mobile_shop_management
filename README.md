@@ -6,7 +6,7 @@ and reports run in ledger.dart. ShopServices handles SQLite, secure device
 settings, HTTPS and file access. Android platform integration handles previous
 installations and sends a Flutter-rendered receipt to the system print dialog.
 
-The optional backend uses server/domain.cjs for its independent validation.
+The Supabase Edge Function validates changes with supabase/functions/fast-fix/domain.mjs. Keep this in sync with server/domain.cjs for the legacy tests.
 When changing transaction rules, update and test both implementations.
 Reports retain the existing definition of net profit (sales and delivered
 repairs minus cost and expenses). Other income contributes to income only.
@@ -37,20 +37,37 @@ store mode and any readable encrypted cloud session. Upgrading keeps the
 local ledger and photo tables. If the old session cannot be read, sign in
 again with the same store account.
 
-## Sync
+## Supabase setup
 
-Existing installations of the Node.js HTTPS server can continue to use the same
-API. The server is also included under `server/`. Start with Node.js 24 or newer
-and set `PHONE_SHOP_DATABASE` to a durable, private SQLite database path. Use the original database and deployment
-settings for an existing store. For a new store, provide the password through
-the `PHONE_SHOP_OWNER_PASSWORD` environment variable, then run:
+Use a dedicated Supabase project. The client no longer connects to the old Node
+server. Local SQLite records stay on this device. The online shop starts empty.
+Do not switch production workflows until any required data migration is verified.
 
-```sh
-node server/create-owner.cjs 'owner@example.com' 'Owner name' 'Store name'
-unset PHONE_SHOP_OWNER_PASSWORD
-node server/server.cjs
-```
+1. From this project directory, sign into Supabase CLI using your own browser.
+   Review the linked project and migration before applying.
 
-Put the server behind your HTTPS endpoint. Use the server URL and owner/staff
-credentials in the app. The standalone Android workflow is available without
-a server.
+   ```sh
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase db push
+   supabase functions deploy fast-fix
+   ```
+
+2. Disable public signups for this staff-only project. Create the owner under
+   Authentication > Users with a confirmed email. Run supabase/owner.sql once
+   in the SQL Editor after replacing REPLACE_WITH_OWNER_EMAIL. Enable phone
+   authentication if using phone passwords and enter numbers with country codes.
+3. Default builds use the FAST FIX project URL and publishable key in lib/main.dart.
+   Use flutter run or flutter build apk --release with signing configured.
+   For another store deployment, override both values with
+   --dart-define-from-file=supabase.local.json. Never include admin secrets.
+4. Verify owner login and create a staff user. Verify a test sale with a JPEG,
+   stock updates on a second phone within 12 seconds, restricted costs, photo
+   review and account disabling. Cloud mode needs connectivity. Offline mode
+   is a separate ledger, with no queued upload.
+
+The function checks the user token with Supabase Auth on every request.
+Only the Edge Function uses the project service role. Keep the ff-proof
+bucket private and do not add public storage policies. Ledger writes use
+revision checks and per-user retry IDs. Photos are uploaded before commit,
+so interrupted requests may leave unreferenced private files.

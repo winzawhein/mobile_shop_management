@@ -46,3 +46,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+supabase.local.json
+
+# Supabase CLI local state and secrets
+/supabase/.temp/
+/supabase/.branches/
+.env
+.env.*
+!.env.example

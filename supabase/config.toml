@@ -1,0 +1,5 @@
+project_id = "fast-fix"
+
+[functions.fast-fix]
+# The function checks every caller using auth.getUser before any data access.
+verify_jwt = false

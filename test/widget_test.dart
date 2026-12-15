@@ -50,11 +50,16 @@ class FakeShop implements ShopServices {
       'pin': false,
     },
     'session' => {
+      'project': projectUrl,
+      'expires': 4102444800,
       'user': {'role': 'staff', 'name': 'Staff', 'shopName': 'FAST FIX'},
     },
     'network' => {
       'status': 200,
-      'body': {'state': data},
+      'body': {
+        'state': data,
+        'user': {'role': 'staff', 'name': 'Staff', 'shopName': 'FAST FIX'},
+      },
     },
     'load' => data,
     _ => true,
@@ -74,6 +79,18 @@ class Locked extends FakeShop {
 }
 
 void main() {
+  testWidgets('Sign in requires no server address', (t) async {
+    await t.pumpWidget(FastFixApp(services: FakeShop(empty())));
+    await t.pumpAndSettle();
+    await t.tap(find.text('ရှင်'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('အွန်လိုင်း ဆိုင်အကောင့် ဝင်မည်'));
+    await t.pumpAndSettle();
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    expect(find.text('ဆာဗာလိပ်စာ'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('PIN protects local data and accepts Myanmar digits', (t) async {
     await t.pumpWidget(FastFixApp(services: Locked()));
     await t.pumpAndSettle();

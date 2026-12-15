@@ -100,19 +100,24 @@ extension _Accounts on _Shop {
         return [
           heading('ဆိုင်အကောင့် ဝင်ရန်'),
           card([
-            field('base', 'ဆာဗာလိပ်စာ', 'https://'),
             field('login', 'အီးမေးလ် / ဖုန်းနံပါတ်'),
             password(),
             task('အကောင့်ဝင်မည်', () async {
+              final login = d['login'].trim();
               final a = <String, dynamic>{
-                'base': d['base'].trim(),
-                'login': d['login'].trim(),
+                'login': login,
+                'project': projectUrl,
               };
-              final r = await api('login', {
-                'login': a['login'],
+              final credentials = await tokens('password', {
+                if (login.contains('@'))
+                  'email': login
+                else
+                  'phone': latin(login).replaceAll(RegExp('[ -]'), ''),
                 'password': d['password'],
-              }, a);
-              a.addAll({'token': r['token'], 'user': r['user']});
+              });
+              a.addAll(credentials);
+              final r = await api('state', null, a);
+              a['user'] = r['user'];
               await call('storeSession', {'session': a});
               session = a;
               state = r['state'];

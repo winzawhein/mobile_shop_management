@@ -222,6 +222,9 @@ class ShopServices {
       });
 
   Future<Object?> _network(Map<String, dynamic> input) async {
+    if (input['base'] == '' || !input['key'].startsWith('sb_publishable_')) {
+      throw const ShopFailure('config');
+    }
     final base = Uri.parse(input['base'] as String);
     final route = input['path'] as String;
     if (base.scheme != 'https' ||
@@ -229,7 +232,8 @@ class ShopServices {
         base.userInfo.isNotEmpty ||
         base.hasFragment ||
         base.hasQuery ||
-        !RegExp(r'^/api/[a-zA-Z0-9_?&=./-]+$').hasMatch(route) ||
+        !RegExp(r'^/(auth/v1/|functions/v1/fast-fix/)[a-zA-Z0-9_?&=./-]+$')
+            .hasMatch(route) ||
         route.contains('..')) {
       throw const ShopFailure('invalid');
     }
@@ -241,6 +245,7 @@ class ShopServices {
       final post = input.containsKey('body');
       final request = await client.openUrl(post ? 'POST' : 'GET', endpoint);
       request.followRedirects = false;
+      request.headers.set('apikey', input['key']);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final token = input['token'] as String?;
       if (token != null && token.isNotEmpty) {
