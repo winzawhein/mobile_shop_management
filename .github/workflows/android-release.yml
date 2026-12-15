@@ -40,7 +40,9 @@ jobs:
           flutter test --no-pub
           flutter build apk --release --no-pub --build-number="$CODE"
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/zipalign" -f -P 16 4 build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/aligned.apk"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$apk" ]; then apk=build/app/outputs/apk/release/app-release-unsigned.apk; fi
+          "$tools/zipalign" -f -P 16 4 "$apk" "$RUNNER_TEMP/aligned.apk"
       - if: steps.check.outputs.build == 'true'
         env:
           STORE: ${{ secrets.FAST_FIX_KEYSTORE_BASE64 }}
