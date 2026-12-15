@@ -1,0 +1,635 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+
+import 'ledger.dart';
+import 'shop_services.dart';
+part 'screens.dart';
+part 'forms.dart';
+part 'account.dart';
+
+const plum = Color(0xff392457),
+    paper = Color(0xfff7f4fc),
+    lavender = Color(0xffeee4ff),
+    gold = Color(0xfffcf2d0);
+const brand = 'assets/fast_fix/fast-fix-brand.png';
+const labels = {
+  'home': 'ပင်မ',
+  'sales': 'အရောင်း',
+  'jobs': 'ပြင်ဆင်',
+  'products': 'လက်ကျန်',
+  'reports': 'စာရင်းချုပ်',
+  'settings': 'ဆက်တင်',
+};
+const actions = {
+  'sale': 'အရောင်းသစ်',
+  'repair': 'ဖုန်းလက်ခံမည်',
+  'delivery': 'ဖုန်းပြန်အပ်မည်',
+  'repairStatus': 'အခြေအနေ ပြောင်းရန်',
+  'repairWork': 'ပြင်ဆင်ခဲ့မှု ထည့်ရန်',
+  'stockNew': 'ပစ္စည်းအသစ်',
+  'stockMove': 'အဝင် / အထွက်',
+  'stockPrice': 'ဈေးနှုန်းပြင်ရန်',
+  'cash': 'ငွေစာရင်းသစ်',
+};
+const errors = {
+  'pin': 'ကုဒ်မမှန်ပါ။ ပြန်ထည့်ပါ။',
+  'photo': 'အထောက်အထား ဓာတ်ပုံ ထည့်ပါ။',
+  'stock': 'လက်ကျန် မလုံလောက်ပါ။',
+  'serial': 'စက်နံပါတ် ထပ်နေပါသည်။',
+  'conflict': 'စာရင်းပြောင်းလဲသွားပါပြီ။ ပြန်ဖွင့်ပါ။',
+  'unauthorized': 'အကောင့် ပြန်ဝင်ပါ။',
+  'network': 'ဆာဗာနှင့် ချိတ်ဆက်၍ မရပါ။',
+  'file': 'မိတ္တူဖိုင် မမှန်ပါ။',
+  'missing': 'ပစ္စည်း ရွေးချယ်ပါ။',
+  'invalid': 'အချက်အလက်များ ပြန်စစ်ပါ။',
+  'forbidden': 'အသုံးပြုခွင့် မရှိပါ။',
+  'backup_size': 'ဖိုင်အရွယ်အစား ကြီးလွန်းပါသည်။',
+};
+void main() => runApp(const FastFixApp());
+
+class FastFixApp extends StatelessWidget {
+  const FastFixApp({super.key, this.services});
+  final ShopServices? services;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    locale: const Locale('my'),
+    supportedLocales: const [Locale('my')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    title: 'FAST FIX',
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: plum, primary: plum),
+      scaffoldBackgroundColor: paper,
+      appBarTheme: const AppBarTheme(backgroundColor: paper),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)),
+        enabledBorder: OutlineInputBorder(
+          borderSide: const BorderSide(color: Color(0xffded4ec)),
+          borderRadius: BorderRadius.circular(13),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+    ),
+    home: Shop(services),
+  );
+}
+
+class Shop extends StatefulWidget {
+  const Shop(this.services, {super.key});
+  final ShopServices? services;
+  @override
+  State<Shop> createState() => _Shop();
+}
+
+class _Shop extends State<Shop> {
+  late ShopServices service;
+  Data boot = {}, state = empty(), d = {}, account = {}, session = {};
+  Data? pending;
+  List staff = [];
+  String page = 'opening', parent = 'home';
+  bool busy = false, syncing = false;
+  int generation = 0;
+  final receipt = GlobalKey();
+  Timer? timer;
+  bool get manager => account['role'] == 'manager';
+  bool get cloud => session.isNotEmpty;
+  List<Data> list(String k) => rows(state, k);
+  List<Data> get products => list('products');
+  Data get item => find(state, d['bucket'], d['id']);
+  Map<String, String> get kinds => {
+    ...devices,
+    if (manager) 'Buy-in': 'ဝယ်ယူ / အလဲအထပ်',
+  };
+  @override
+  void initState() {
+    super.initState();
+    scheduleMicrotask(() => run(start));
+    timer = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (!busy &&
+          !syncing &&
+          cloud &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        refresh();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  void draw([VoidCallback? fn]) {
+    if (mounted) setState(fn ?? () {});
+  }
+
+  void go(String name, [Data? draft, String? back]) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    draw(() {
+      generation++;
+      parent = back ?? 'home';
+      page = name;
+      d = draft ?? {};
+    });
+  }
+
+  void back() {
+    if (page == 'repair' && (d['step'] ?? 0) > 0) {
+      draw(() {
+        d['step']--;
+      });
+      return;
+    }
+    if (parent == 'detail') {
+      detail(d['bucket'] ?? 'jobs', d['id']);
+      return;
+    }
+    go(parent, {}, parent == 'team' ? 'settings' : 'home');
+  }
+
+  void toast(String msg) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Future<dynamic> call(String op, [Data? data]) => service.run(op, data ?? {});
+  Future<void> run(Future<void> Function() fn) async {
+    if (busy) return;
+    draw(() => busy = true);
+    try {
+      await fn();
+    } catch (e) {
+      final code = e is ShopFailure ? e.code : 'operation';
+      if (code == 'unauthorized' && cloud && page != 'login') {
+        await forget();
+      }
+      if (code == 'conflict') {
+        await refresh();
+        go('home');
+      }
+      toast(errors[code] ?? 'လုပ်ဆောင်၍ မရပါ။ ထပ်မံကြိုးစားပါ။');
+    } finally {
+      draw(() => busy = false);
+    }
+  }
+
+  Future<Data> api(String path, [Data? body, Data? auth]) async {
+    final a = auth ?? session;
+    dynamic r;
+    try {
+      r = await call('network', {
+        'path': '/api/$path',
+        'base': a['base'],
+        'token': a['token'],
+        'body': ?body,
+      });
+    } catch (_) {
+      throw const ShopFailure('network');
+    }
+    if (r['status'] != 200) throw ShopFailure(r['body']['error'] ?? 'network');
+    return r['body'];
+  }
+
+  Future<void> start() async {
+    service = widget.services ?? await ShopServices.open();
+    boot = await call('boot');
+    if (boot['pin'] == true) {
+      go('unlock');
+    } else {
+      await resume();
+    }
+  }
+
+  Future<void> resume() async {
+    boot = await call('boot');
+    if (boot['mode'] == 'local') {
+      await local();
+    } else if (boot['mode'] == 'cloud') {
+      final Data? a = await call('session');
+      if (a == null) {
+        go('welcome');
+        return;
+      }
+      go('login', {'base': a['base'], 'login': a['login']}, 'welcome');
+      final r = await api('state', null, a);
+      session = a;
+      account = a['user'];
+      state = r['state'];
+      go('home');
+    } else {
+      go('welcome');
+    }
+  }
+
+  Future<void> local() async {
+    await call('setMode', {'mode': 'local'});
+    state = await call('load') ?? empty();
+    account = owner;
+    session = {};
+    go('home');
+  }
+
+  Future<void> forget([bool lock = false]) async {
+    await call(lock ? 'lock' : 'signout');
+    session = {};
+    account = {};
+    staff = [];
+    state = empty();
+    pending = null;
+    go(lock ? 'unlock' : 'welcome');
+  }
+
+  Future<void> refresh([bool manual = false]) async {
+    if (!cloud || syncing) return;
+    syncing = true;
+    final a = session;
+    try {
+      final r = await api('state?version=${state['version']}');
+      if (session != a) return;
+      if (r['state'] != null && r['state']['version'] >= state['version']) {
+        draw(() => state = r['state']);
+      }
+      if (manual) toast('နောက်ဆုံးစာရင်းကို ရယူထားပါသည်။');
+    } catch (e) {
+      if (session == a &&
+          e is ShopFailure &&
+          e.code == 'unauthorized' &&
+          !busy) {
+        await forget();
+      } else if (manual) {
+        rethrow;
+      }
+    } finally {
+      syncing = false;
+    }
+  }
+
+  Future<void> submit([Data? retry]) async {
+    final String type = retry?['type'] ?? page;
+    final Data data = retry?['data'] ?? Map<String, dynamic>.of(d);
+    if (['sale', 'repair', 'delivery'].contains(type)) {
+      require(data['photo'] != null, 'photo');
+    }
+    if (['stockNew', 'stockPrice', 'delivery', 'sale'].contains(type)) {
+      require(latin(data['price']).trim().isNotEmpty);
+    }
+    if (['stockNew', 'stockPrice'].contains(type)) {
+      require(latin(data['cost']).trim().isNotEmpty);
+    }
+    String target;
+    if (cloud) {
+      final command = retry ?? {'key': uid(), 'type': type, 'data': data};
+      try {
+        final r = await api('change', command);
+        target = r['target'];
+        if (r['state']['version'] >= state['version']) state = r['state'];
+        pending = null;
+      } on ShopFailure catch (e) {
+        pending = e.code == 'network' ? command : null;
+        rethrow;
+      }
+    } else {
+      final ledger = Ledger(state);
+      target = ledger.apply(type, data, account);
+      await call('save', {'state': ledger.state, 'photos': ledger.photos});
+      state = ledger.state;
+    }
+    if (type == 'cash') {
+      go('reports');
+    } else {
+      detail(
+        type == 'sale'
+            ? 'sales'
+            : type.startsWith('stock')
+            ? 'products'
+            : 'jobs',
+        target,
+      );
+    }
+    toast('စာရင်းသိမ်းပြီးပါပြီ။');
+  }
+
+  void detail(String key, String id) =>
+      go('detail', {'bucket': key, 'id': id}, key);
+  Widget button(
+    String label,
+    VoidCallback? tap, [
+    IconData? icon,
+    bool light = false,
+  ]) {
+    final child = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (icon != null) ...[Icon(icon, size: 19), const SizedBox(width: 7)],
+        Flexible(child: Text(label, textAlign: TextAlign.center)),
+      ],
+    );
+    return light
+        ? OutlinedButton(onPressed: tap, child: child)
+        : FilledButton(onPressed: tap, child: child);
+  }
+
+  Widget task(String label, Future<void> Function() fn, [IconData? icon]) =>
+      button(label, () => run(fn), icon);
+  Widget field(
+    String k,
+    String label, [
+    dynamic initial = '',
+    bool numeric = false,
+    bool secret = false,
+    int lines = 1,
+  ]) {
+    d.putIfAbsent(k, () => initial);
+    return TextFormField(
+      key: ValueKey('$generation-$k-${d['product']}-${d['kind']}-${d['type']}'),
+      initialValue: '${d[k] ?? ''}',
+      obscureText: secret,
+      autocorrect: !secret,
+      enableSuggestions: !secret,
+      maxLines: lines,
+      keyboardType: numeric
+          ? const TextInputType.numberWithOptions(signed: true)
+          : null,
+      decoration: InputDecoration(labelText: label),
+      onChanged: (v) {
+        d[k] = v;
+        if (k == 'query') draw();
+      },
+    );
+  }
+
+  Widget select(
+    String k,
+    String label,
+    Map<String, String> opts, [
+    void Function(String)? changed,
+  ]) {
+    d.putIfAbsent(k, () => opts.keys.first);
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          isExpanded: true,
+          value: opts.containsKey(d[k]) ? d[k] : null,
+          items: [
+            for (final e in opts.entries)
+              DropdownMenuItem(
+                value: e.key,
+                child: Text(e.value, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (v) {
+            if (v != null) {
+              draw(() {
+                d[k] = v;
+                changed?.call(v);
+              });
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget chips(
+    String key,
+    Map<String, String> opts, [
+    void Function(String)? changed,
+  ]) {
+    d.putIfAbsent(key, () => opts.keys.first);
+    return Wrap(
+      spacing: 7,
+      children: [
+        for (final e in opts.entries)
+          ChoiceChip(
+            showCheckmark: false,
+            selectedColor: plum,
+            labelStyle: TextStyle(
+              color: d[key] == e.key ? Colors.white : plum,
+              fontSize: 12,
+            ),
+            label: Text(e.value),
+            selected: d[key] == e.key,
+            onSelected: (_) => draw(() {
+              d[key] = e.key;
+              changed?.call(e.key);
+            }),
+          ),
+      ],
+    );
+  }
+
+  Widget date(String key, String label) {
+    d.putIfAbsent(key, () => today);
+    return button(
+      '$label  ·  ${dateLabel(d[key])}',
+      () async {
+        final v = await showDatePicker(
+          context: context,
+          initialDate: DateTime.parse(d[key]),
+          firstDate: DateTime(1900),
+          lastDate: DateTime.parse(today),
+          helpText: label,
+          confirmText: 'ရွေးမည်',
+          cancelText: 'ပိတ်မည်',
+          initialEntryMode: DatePickerEntryMode.calendarOnly,
+        );
+        if (v != null) {
+          draw(() => d[key] = v.toIso8601String().substring(0, 10));
+        }
+      },
+      Icons.calendar_month,
+      true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = account.isNotEmpty;
+    final nav = [
+      'home',
+      'sales',
+      'jobs',
+      'products',
+      manager ? 'reports' : 'settings',
+    ];
+    final top =
+        nav.contains(page) ||
+        ['opening', 'unlock', 'welcome', 'home'].contains(page);
+    final current = nav.contains(page)
+        ? page
+        : nav.contains(parent)
+        ? parent
+        : 'home';
+    final body = switch (page) {
+      'home' => homeScreen(),
+      'sales' || 'jobs' || 'products' || 'search' => browse(),
+      'detail' => details(),
+      'reports' => reports(),
+      'receipt' => voucher(),
+      _ => actions.containsKey(page) ? forms() : accounts(),
+    };
+    return PopScope(
+      canPop: !busy && ['opening', 'unlock', 'welcome', 'home'].contains(page),
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !busy) back();
+      },
+      child: AbsorbPointer(
+        absorbing: busy,
+        child: Scaffold(
+          appBar: open || !top
+              ? AppBar(
+                  automaticallyImplyLeading: false,
+                  leading: top ? null : BackButton(onPressed: back),
+                  title: Image.asset(
+                    brand,
+                    height: 40,
+                    width: 135,
+                    fit: BoxFit.contain,
+                  ),
+                  actions: open
+                      ? [
+                          IconButton(
+                            onPressed: () => go('search'),
+                            icon: const Icon(Icons.search),
+                          ),
+                          IconButton(
+                            onPressed: () => go('settings'),
+                            icon: CircleAvatar(
+                              radius: 18,
+                              backgroundColor: lavender,
+                              child: Text(
+                                manager ? 'ရှင်' : 'ဝန်',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                        ]
+                      : [],
+                )
+              : null,
+          body: SafeArea(
+            child: Column(
+              children: [
+                if (busy) const LinearProgressIndicator(),
+                if (pending != null)
+                  task('မပြီးသေးသော စာရင်း ပြန်တင်မည်', () => submit(pending)),
+                Expanded(
+                  child: ListView(
+                    key: ValueKey('$generation-${d['step']}'),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
+                    children: [
+                      if (!open && top)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 42),
+                          child: Image.asset(brand, height: 82),
+                        ),
+                      for (final w in body)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 13),
+                          child: w,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: open
+              ? NavigationBar(
+                  height: 70,
+                  backgroundColor: Colors.white,
+                  indicatorColor: lavender,
+                  selectedIndex: nav.indexOf(current),
+                  onDestinationSelected: (i) => go(nav[i]),
+                  destinations: [
+                    for (final k in nav)
+                      NavigationDestination(
+                        icon: Icon(
+                          {
+                            'home': Icons.home_outlined,
+                            'jobs': Icons.build_outlined,
+                            'sales': Icons.shopping_bag_outlined,
+                            'products': Icons.inventory_2_outlined,
+                            'reports': Icons.bar_chart,
+                            'settings': Icons.settings,
+                          }[k],
+                        ),
+                        label: labels[k]!,
+                      ),
+                  ],
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+}
+
+Widget heading(String text, [double size = 19]) => Text(
+  text,
+  style: TextStyle(fontSize: size, fontWeight: FontWeight.w800, color: plum),
+);
+Widget pair(Widget a, Widget b) => Row(
+  children: [
+    Expanded(child: a),
+    const SizedBox(width: 9),
+    Expanded(child: b),
+  ],
+);
+Widget card(List<Widget> children, [Color color = Colors.white]) => Container(
+  padding: const EdgeInsets.all(15),
+  decoration: BoxDecoration(
+    color: color,
+    borderRadius: BorderRadius.circular(19),
+  ),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 13,
+    children: children,
+  ),
+);
+Widget info(String a, Object? b) => Row(
+  children: [
+    Flexible(
+      fit: FlexFit.tight,
+      child: Text(
+        a,
+        style: const TextStyle(color: Color(0xff655879), fontSize: 12),
+      ),
+    ),
+    Expanded(
+      child: Text(
+        b == null || b == '' ? '—' : '$b',
+        textAlign: TextAlign.end,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+  ],
+);
+Map<String, String> options(List<String> l) => {for (final v in l) v: v};
