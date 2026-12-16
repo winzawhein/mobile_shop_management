@@ -1,3 +1,4 @@
+import {requestBrandCheck} from "./build.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.95.3";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
 const headers={
@@ -110,6 +111,10 @@ Deno.serve(async req=>{
  if(id&&/^[0-9A-Z]{5}$/.test(result.error.code))await db.auth.admin.deleteUser(id);
  if(result.error.message==="conflict")return reply({error:"conflict"},409);
  throw result.error;
+ }
+ if(op==="appearance"){
+   const build=await requestBrandCheck(Deno.env.get("FF_BUILD_TOKEN"));
+   return reply({id:result.data,build});
  }
  return reply({id:result.data});
  }catch{return reply({error:"operation"},500)}
