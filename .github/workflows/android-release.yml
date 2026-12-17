@@ -35,6 +35,13 @@ jobs:
         run: |
           node -e 'const s=require("fs").readFileSync("lib/main.dart","utf8");const [u,k]=[...s.matchAll(/defaultValue: .(https:\/\/[^\x27]+\.supabase\.co|sb_publishable_[\w-]+)/g)].map(x=>x[1]);console.log(JSON.stringify({SUPABASE_URL:u,SUPABASE_PUBLISHABLE_KEY:k}))' > supabase.local.json
           node tool/check-brand.mjs
+      - name: Configure Android Firebase
+        if: steps.check.outputs.build == 'true'
+        env:
+          FIREBASE_CONFIG: ${{ secrets.FIREBASE_ANDROID_JSON }}
+        run: |
+          test -n "$FIREBASE_CONFIG" || { echo "Missing FIREBASE_ANDROID_JSON"; exit 1; }
+          printf '%s' "$FIREBASE_CONFIG" > android/app/google-services.json
       - if: steps.check.outputs.build == 'true'
         env:
           CODE: ${{ steps.check.outputs.code }}

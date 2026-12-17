@@ -8,6 +8,7 @@ import 'api.dart';
 part 'editor.dart';
 part 'controls.dart';
 part 'billing.dart';
+part 'notify.dart';
 
 const ink = Color(0xff271d40),
     violet = Color(0xff613fc5),
@@ -172,6 +173,9 @@ class _Dashboard extends State<Dashboard> {
           const {
             'login': 'အီးမေးလ်နှင့် စကားဝှက် ပြန်စစ်ပြီး ဝင်ပါ။',
             'denied': 'ဤအကောင့်တွင် စီမံခွင့် မရှိပါ။',
+            'no_devices':
+                'ဤဆိုင်အတွက် အသိပေးချက် လက်ခံမည့်ဖုန်း မရှိသေးပါ။ အက်ပ်အသစ်တွင် အကောင့်ဝင်ပြီး အသိပေးချက် ဖွင့်ပါ။',
+            'push_failed': 'Firebase မှ စာလက်မခံပါ။ ဖုန်းချိတ်ဆက်မှုကို စစ်ပါ။',
             'exists': 'အီးမေးလ် သုံးထားပြီးပါပြီ။',
             'conflict': 'စာရင်းပြောင်းသွားပါပြီ။ ပြန်တင်ပြီး စစ်ပါ။',
             'invalid': 'အချက်အလက်များ ပြန်စစ်ပါ။',
@@ -699,6 +703,11 @@ class _Dashboard extends State<Dashboard> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                FilledButton.icon(
+                  onPressed: busy ? null : composeNotice,
+                  icon: const Icon(Icons.notifications_active_outlined),
+                  label: const Text('အသိပေးစာ ပို့ရန်'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () => controls(BillingEditor(billing)),
                   icon: const Icon(Icons.account_balance_wallet_outlined),

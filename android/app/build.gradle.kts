@@ -5,6 +5,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// The registered Android app is the signed release package.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    tasks.matching { it.name == "processDebugGoogleServices" }.configureEach {
+        enabled = false
+    }
+}
+
 android {
     namespace = "com.phoneyone.shop"
     compileSdk = flutter.compileSdkVersion

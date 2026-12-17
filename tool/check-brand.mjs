@@ -30,10 +30,10 @@ if(process.env.LOCAL_TEST==='yes'){
   if(!Number.isInteger(previous.code)||release.tag_name!=='android-'+previous.code) throw Error('Invalid previous version');
  }else if(latest.status!==404) throw Error('Cannot read releases');
 }
-const build=previous.brand!==brand||FORCE==='true';
+const base=Number(readFileSync('pubspec.yaml','utf8').match(/^version: .*\+(\d+)$/m)[1]);
+const build=base>(previous.code??0)||previous.brand!==brand||FORCE==='true';
 if(build){
- const base=Number(readFileSync('pubspec.yaml','utf8').match(/^version: .*\+(\d+)$/m)[1]);
- const code=Math.max(base,previous.code??0)+1;
+ const code=Math.max(base,(previous.code??0)+1);
  if(!Number.isSafeInteger(code)||code>2100000000) throw Error('Invalid code');
  writeFileSync(join(dir,'brand.json'),snapshot);
  writeFileSync(join(dir,'update.json'),JSON.stringify({package:'com.phoneyone.shop',code,brand}));

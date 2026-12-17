@@ -36,6 +36,57 @@ class MainActivity : FlutterActivity() {
             else manager.requestPinShortcut(info,null)
     }
 
+    private var pendingInstall: Pair<Int, MethodChannel.Result>? = null
+
+    @Suppress("DEPRECATION")
+    private fun verifyUpdate(code: Int, result: MethodChannel.Result) {
+        val apk = java.io.File(cacheDir, "updates/$code.apk")
+        Thread {
+            val valid = runCatching {
+                val flags = android.content.pm.PackageManager.GET_SIGNATURES
+                val current = packageManager.getPackageInfo(packageName, flags)
+                val candidate = packageManager.getPackageArchiveInfo(apk.path, flags)
+                candidate != null && candidate.packageName == packageName &&
+                    candidate.versionCode == code && code > current.versionCode &&
+                    !current.signatures.isNullOrEmpty() &&
+                    current.signatures.contentEquals(candidate.signatures)
+            }.getOrDefault(false)
+            runOnUiThread {
+                if (!valid) {
+                    apk.delete()
+                    result.success("invalid")
+                } else if (isFinishing || isDestroyed || !hasWindowFocus()) {
+                    result.success("retry")
+                } else try {
+                    if (!packageManager.canRequestPackageInstalls()) {
+                        pendingInstall = code to result
+                        startActivityForResult(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:$packageName")), 3851)
+                    } else {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", apk)
+                        startActivity(Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        result.success("opened")
+                    }
+                } catch (_: Exception) {
+                    pendingInstall = null
+                    result.success("retry")
+                }
+            }
+        }.start()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 3851) return
+        val (code, result) = pendingInstall ?: return
+        pendingInstall = null
+        if (packageManager.canRequestPackageInstalls()) {
+            window.decorView.postDelayed({ verifyUpdate(code, result) }, 450)
+        } else result.success("permission")
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fast_fix/upgrade")
@@ -46,13 +97,13 @@ class MainActivity : FlutterActivity() {
                     result.success(version)
                     return@setMethodCallHandler
                 }
-                if (call.method == "downloadUpdate") {
-                    val code = call.argument<Int>("code")
-                    result.success(code != null && code > 0 && runCatching {
-                        val url = "https://github.com/winzawhein/mobile_shop_management/releases/download/android-$code/mobile-shop.apk"
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                        true
-                    }.getOrDefault(false))
+                if (call.method == "updateDirectory") {
+                    result.success(java.io.File(cacheDir, "updates").absolutePath)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "installUpdate") {
+                    val code = call.argument<Int>("code") ?: 0
+                    verifyUpdate(code, result)
                     return@setMethodCallHandler
                 }
                 if (call.method == "shortcut") {

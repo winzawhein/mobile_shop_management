@@ -1,3 +1,4 @@
+import {push} from "./push.ts";
 import {requestBrandCheck} from "./build.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.95.3";
 const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -27,6 +28,24 @@ Deno.serve(async req=>{
  if(!admin.data)return reply({error:"denied"},403);
  const b=await req.json();
  const op=b.action;
+ if(op==="notify"){
+   const title=typeof b.title==="string"?b.title.trim():"";
+   const message=typeof b.message==="string"?b.message.trim():"";
+   if(!title||!message||title.length>80||message.length>500||
+      (b.shop!=="all"&&(typeof b.shop!=="string"||!/^[0-9a-f-]{36}$/i.test(b.shop))))return reply({error:"invalid"},400);
+   let tokens:string[]|null=null;
+   if(b.shop!=="all"){
+     const targets=await db.rpc("ff_push_targets",{sid:b.shop});
+     if(targets.error)throw targets.error;
+     tokens=targets.data.map((d:{token:string})=>d.token);
+     if(!tokens?.length)return reply({error:"no_devices"},400);
+   }
+   const validate=b.validate===true;
+   const {accepted,invalid}=await push(title,message,tokens,validate);
+   if(!validate&&invalid.length)await db.from("ff_push_devices").delete().in("token",invalid);
+   if(!accepted)return reply({error:"push_failed"},502);
+   return reply({accepted,total:tokens?.length??1,validate});
+ }
  if(op==="billing"){
    const prices:Record<string,number>={};
    for(const k of ["30","90","365"]){

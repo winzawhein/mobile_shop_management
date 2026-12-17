@@ -1,15 +1,18 @@
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'dart:async';
-import 'dart:io' show HttpClient;
+import 'dart:io' show HttpClient, Directory, File;
 import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import 'apk_download.dart';
 import 'ledger.dart';
 import 'shop_services.dart';
 part 'screens.dart';
@@ -18,6 +21,7 @@ part 'account.dart';
 
 part 'appearance.dart';
 part 'updates.dart';
+part 'notifications.dart';
 part 'subscription.dart';
 
 const gold = Color(0xfffcf2d0);
@@ -138,6 +142,11 @@ class _Shop extends State<Shop> {
   int generation = 0;
   final receipt = GlobalKey();
   Timer? timer;
+  final pushListeners = <StreamSubscription<RemoteMessage>>[];
+  int unread = 0;
+  bool pushEnabled = false;
+  StreamSubscription<String>? tokenRefresh;
+  String? pushRegistration;
   final updates = UpdateCheck();
   final branding = AppearanceSync();
   Timer? brandTimer;
@@ -176,6 +185,10 @@ class _Shop extends State<Shop> {
   void dispose() {
     timer?.cancel();
     brandTimer?.cancel();
+    tokenRefresh?.cancel();
+    for (final sub in pushListeners) {
+      unawaited(sub.cancel());
+    }
     super.dispose();
   }
 
@@ -317,12 +330,14 @@ class _Shop extends State<Shop> {
   Future<void> start() async {
     service = widget.services ?? await ShopServices.open();
     if (widget.services == null) {
+      unawaited(startNotifications());
       unawaited(branding.sync(service));
       unawaited(updates._check(this));
       brandTimer?.cancel();
       brandTimer = Timer.periodic(const Duration(seconds: 30), (_) {
         if (WidgetsBinding.instance.lifecycleState ==
             AppLifecycleState.resumed) {
+          unawaited(registerDevice());
           unawaited(branding.sync(service));
           unawaited(updates._check(this));
         }
@@ -350,6 +365,7 @@ class _Shop extends State<Shop> {
       if (a['project'] != projectUrl) return;
       final r = await api('state', null, a);
       session = a;
+      unawaited(registerDevice());
       account = r['user'];
       state = r['state'];
       go('home');
@@ -660,6 +676,15 @@ class _Shop extends State<Shop> {
                   title: logo(40),
                   actions: open
                       ? [
+                          IconButton(
+                            tooltip: 'အသိပေးချက်များ',
+                            onPressed: showInbox,
+                            icon: Badge(
+                              isLabelVisible: unread > 0,
+                              label: Text('$unread'),
+                              child: const Icon(Icons.notifications_none),
+                            ),
+                          ),
                           IconButton(
                             onPressed: () => go('search'),
                             icon: const Icon(Icons.search),

@@ -120,6 +120,7 @@ extension _Accounts on _Shop {
               a['user'] = r['user'];
               await call('storeSession', {'session': a});
               session = a;
+              unawaited(registerDevice());
               state = r['state'];
               account = a['user'];
               if (d['subscribe'] == true && manager) {

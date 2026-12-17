@@ -29,6 +29,40 @@ class Fake extends AdminApi {
 }
 
 void main() {
+  testWidgets('Notification requires confirmation and explicit audience', (
+    t,
+  ) async {
+    final api = Fake();
+    await t.pumpWidget(AdminApp(api: api));
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final f = find.text(label).last;
+      await Scrollable.ensureVisible(t.element(f), alignment: .5);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    await tap('အကောင့်ဝင်မည်');
+    await tap('အသိပေးစာ ပို့ရန်');
+    await t.tap(find.byType(DropdownButtonFormField<String>).last);
+    await t.pumpAndSettle();
+    await tap('အားလုံး • အက်ပ်သုံးသူတိုင်း');
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await t.enterText(fields.at(0), 'ခေါင်းစဉ်');
+    await t.enterText(fields.at(1), 'ကြေညာချက်');
+    await t.pumpAndSettle();
+    await tap('ပို့မည်');
+    expect(api.calls.last['action'], 'list');
+    await tap('အတည်ပြုပို့မည်');
+    expect(api.calls.last['action'], 'notify');
+    expect(api.calls.last['shop'], 'all');
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Billing accepts Myanmar digits and sends account details', (
     t,
   ) async {

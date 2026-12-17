@@ -44,6 +44,15 @@ Deno.serve(async (req) => {
     const row = await current();
     if (!row.enabled) fail("unauthorized");
     const expired = Boolean(row.valid_until && row.valid_until < domain.date());
+    if (route === "push-device") {
+      if(typeof body?.token!=="string"||!/^[A-Za-z0-9_:.-]{32,2048}$/.test(body.token))fail("invalid");
+      // getUser above authenticated this exact bearer token.
+      const session_id=JSON.parse(new TextDecoder().decode(decodeBase64(token.split(".")[1].replaceAll("-","+").replaceAll("_","/")))).session_id;
+      if(!session_id)fail("unauthorized");
+      const saved=await db.from("ff_push_devices").upsert({token:body.token,member:user.id,session_id,touched:new Date().toISOString()});
+      if(saved.error)fail("operation");
+      return response({registered:true});
+    }
     if (route === "renewal") {
       if (!manager || !["request","withdraw"].includes(body?.action)) fail("forbidden");
       let image=null;
