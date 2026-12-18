@@ -40,7 +40,12 @@ class AdminApi {
     if (DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60 >= expiry) {
       await auth('refresh_token', {'refresh_token': refreshToken});
     }
-    return post('/functions/v1/shop-admin', input);
+    return post(
+      input.remove('_original') == true
+          ? '/functions/v1/original-shop/api/admin'
+          : '/functions/v1/shop-admin',
+      input,
+    );
   }
 
   Future<void> logout() async {

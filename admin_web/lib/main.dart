@@ -9,6 +9,7 @@ part 'editor.dart';
 part 'controls.dart';
 part 'billing.dart';
 part 'notify.dart';
+part 'original.dart';
 
 const ink = Color(0xff271d40),
     violet = Color(0xff613fc5),
@@ -121,6 +122,7 @@ class _Dashboard extends State<Dashboard> {
   final email = TextEditingController(),
       pass = TextEditingController(),
       search = TextEditingController();
+  bool javaMode = false;
   bool busy = false, logged = false, history = false, hidden = true;
   String today = '', error = '', query = '';
   int filter = 0;
@@ -131,7 +133,10 @@ class _Dashboard extends State<Dashboard> {
   void initState() {
     super.initState();
     timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (logged && !busy && ModalRoute.of(context)?.isCurrent == true) {
+      if (logged &&
+          !javaMode &&
+          !busy &&
+          ModalRoute.of(context)?.isCurrent == true) {
         run(load);
       }
     });
@@ -147,6 +152,7 @@ class _Dashboard extends State<Dashboard> {
   }
 
   void clear() {
+    javaMode = false;
     logged = false;
     billing = {};
     shops = [];
@@ -782,10 +788,47 @@ class _Dashboard extends State<Dashboard> {
             AbsorbPointer(
               absorbing: busy,
               child: logged
-                  ? Row(
+                  ? Column(
                       children: [
-                        if (!compact) nav(false),
-                        Expanded(child: content(compact, compact ? 16 : 32)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: SegmentedButton<bool>(
+                            segments: const [
+                              ButtonSegment(
+                                value: false,
+                                label: Text('Flutter'),
+                              ),
+                              ButtonSegment(
+                                value: true,
+                                label: Text('Original Java'),
+                              ),
+                            ],
+                            selected: {javaMode},
+                            onSelectionChanged: (v) =>
+                                setState(() => javaMode = v.first),
+                          ),
+                        ),
+                        Expanded(
+                          child: javaMode
+                              ? OriginalPanel(
+                                  api: api,
+                                  logout: () => run(() async {
+                                    await api.logout();
+                                    clear();
+                                  }),
+                                )
+                              : Row(
+                                  children: [
+                                    if (!compact) nav(false),
+                                    Expanded(
+                                      child: content(
+                                        compact,
+                                        compact ? 16 : 32,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
                       ],
                     )
                   : loginPage(),
