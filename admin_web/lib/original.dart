@@ -12,11 +12,62 @@ class _OriginalPanelState extends State<OriginalPanel> {
   Data data = {};
   bool busy = false;
   String error = '', query = '';
+  int scope = 0;
   List<Data> rows(String key) => ((data[key] ?? []) as List).cast<Data>();
   @override
   void initState() {
     super.initState();
     execute({'action': 'list'});
+  }
+
+  Future<void> resetMember(Data shop, Data member) async {
+    final random = Random.secure();
+    final temporary =
+        base64UrlEncode(List.generate(15, (_) => random.nextInt(256))) + 'Aa7!';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('ယာယီစကားဝှက် ထုတ်ရန်'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text("${shop['name']} • ${member['name']}"),
+            SelectableText(member['login']),
+            const SizedBox(height: 14),
+            const Text(
+              'အတည်ပြုပါက Original Java မှ ထွက်သွားပြီး လက်ရှိစကားဝှက်ကို သုံးမရတော့ပါ။ အောက်ပါ ယာယီစကားဝှက်ကို အရင်ကူးထားပါ။',
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              temporary,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: violet,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('ပယ်ဖျက်မည်'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('စကားဝှက် ပြန်သတ်မှတ်မည်'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted)
+      await execute({
+        'action': 'resetPassword',
+        'shop': shop['id'],
+        'id': member['id'],
+        'password': temporary,
+      });
   }
 
   Future<void> execute(Data command) async {
@@ -380,10 +431,38 @@ class _OriginalPanelState extends State<OriginalPanel> {
   @override
   Widget build(BuildContext context) {
     final shops = rows('shops');
+    final today = DateTime.now()
+        .toUtc()
+        .add(const Duration(minutes: 390))
+        .toIso8601String()
+        .substring(0, 10);
+    int group(Data s) => !s['enabled']
+        ? 3
+        : s['valid_until'] != null &&
+              s['valid_until'].toString().compareTo(today) < 0
+        ? 2
+        : 1;
+    const labels = ['ဆိုင်အားလုံး', 'အသုံးပြုဆဲ', 'သက်တမ်းကုန်', 'ပိတ်ထား'];
+    const tones = [
+      Color(0xff2861be),
+      Color(0xff007969),
+      Color(0xffac560d),
+      Color(0xffbb3459),
+    ];
+    final visible = shops
+        .where(
+          (s) =>
+              (scope == 0 || group(s) == scope) &&
+              [
+                s['name'],
+                for (final m in s['original_members']) m['login'],
+              ].join(' ').toLowerCase().contains(query.trim()),
+        )
+        .toList();
     final names = {for (final s in shops) s['id']: s['name']};
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Original Java'),
+        title: text('ဆိုင်စီမံခန့်ခွဲမှု', 20),
         actions: [
           IconButton(
             onPressed: busy ? null : () => execute({'action': 'list'}),
@@ -409,6 +488,87 @@ class _OriginalPanelState extends State<OriginalPanel> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      LayoutBuilder(
+                        builder: (_, box) {
+                          final cols = box.maxWidth < 650 ? 2 : 4;
+                          return Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              for (int i = 0; i < 4; i++)
+                                SizedBox(
+                                  width:
+                                      (box.maxWidth - 10 * (cols - 1)) / cols,
+                                  child: Material(
+                                    color: scope == i ? tones[i] : Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(18),
+                                      side: BorderSide(
+                                        color: scope == i ? tones[i] : line,
+                                      ),
+                                    ),
+                                    child: InkWell(
+                                      onTap: () => setState(() => scope = i),
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: text(
+                                                    mm(
+                                                      i == 0
+                                                          ? shops.length
+                                                          : shops
+                                                                .where(
+                                                                  (s) =>
+                                                                      group(
+                                                                        s,
+                                                                      ) ==
+                                                                      i,
+                                                                )
+                                                                .length,
+                                                    ),
+                                                    25,
+                                                    scope == i
+                                                        ? Colors.white
+                                                        : ink,
+                                                    FontWeight.bold,
+                                                  ),
+                                                ),
+                                                Icon(
+                                                  [
+                                                    Icons.storefront,
+                                                    Icons.check_circle_outline,
+                                                    Icons.schedule,
+                                                    Icons.lock_outline,
+                                                  ][i],
+                                                  color: scope == i
+                                                      ? Colors.white
+                                                      : tones[i],
+                                                ),
+                                              ],
+                                            ),
+                                            text(
+                                              labels[i],
+                                              13,
+                                              scope == i ? Colors.white : muted,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 18),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -483,66 +643,89 @@ class _OriginalPanelState extends State<OriginalPanel> {
                       TextField(
                         decoration: InputDecoration(
                           prefixIcon: const Icon(Icons.search),
-                          hintText: 'ဆိုင်ရှာရန် • ${mm(shops.length)} ဆိုင်',
+                          hintText:
+                              'ဆိုင် / အီးမေးလ် ရှာရန် • ${mm(shops.length)} ဆိုင်',
                         ),
                         onChanged: (s) =>
                             setState(() => query = s.toLowerCase()),
                       ),
-                      for (final s in shops)
-                        if (s['name'].toString().toLowerCase().contains(query))
-                          Card(
-                            key: ValueKey(s['id']),
-                            child: ExpansionTile(
-                              leading: Icon(
-                                s['enabled'] ? Icons.storefront : Icons.block,
-                                color: s['enabled'] ? violet : Colors.red,
+                      if (visible.isEmpty && !busy)
+                        Padding(
+                          padding: const EdgeInsets.all(26),
+                          child: Center(child: text('ဆိုင်မတွေ့ပါ', 14, muted)),
+                        ),
+                      for (final s in visible)
+                        Card(
+                          key: ValueKey(s['id']),
+                          child: ExpansionTile(
+                            leading: CircleAvatar(
+                              backgroundColor: tones[group(s)].withValues(
+                                alpha: .09,
                               ),
-                              title: Text(s['name']),
-                              subtitle: Text(
-                                "${s['enabled'] ? s['plan'] : 'ပိတ်ထား'} • ${date(s['valid_until'])}\nဖုန်း ${s['original_sessions'].length} / ${s['device_limit']}",
+                              child: Icon(
+                                Icons.storefront_rounded,
+                                color: tones[group(s)],
                               ),
-                              children: [
-                                Wrap(
-                                  children: [
-                                    TextButton(
-                                      onPressed: () => edit('save', s),
-                                      child: const Text('ပြင်ဆင်ရန်'),
+                            ),
+                            title: text(s['name'], 16),
+                            subtitle: Text(
+                              "${s['enabled'] ? s['plan'] : 'ပိတ်ထား'} • ${date(s['valid_until'])}\nဖုန်း ${s['original_sessions'].length} / ${s['device_limit']}",
+                            ),
+                            children: [
+                              Wrap(
+                                children: [
+                                  TextButton(
+                                    onPressed: () => edit('save', s),
+                                    child: const Text('ပြင်ဆင်ရန်'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => edit('send', s),
+                                    child: const Text('စာပို့ရန်'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => confirm(
+                                      'ဖုန်းအားလုံးမှ ထွက်မလား။',
+                                      {'action': 'logout', 'shop': s['id']},
                                     ),
-                                    TextButton(
-                                      onPressed: () => edit('send', s),
-                                      child: const Text('စာပို့ရန်'),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => confirm(
-                                        'ဖုန်းအားလုံးမှ ထွက်မလား။',
-                                        {'action': 'logout', 'shop': s['id']},
+                                    child: const Text('အားလုံးထွက်ရန်'),
+                                  ),
+                                ],
+                              ),
+                              for (final m in s['original_members'])
+                                ListTile(
+                                  title: Text(
+                                    "${m['name']} • ${m['role'] == 'manager' ? 'ဆိုင်ရှင်' : 'ဝန်ထမ်း'}",
+                                  ),
+                                  subtitle: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(m['login']),
+                                      TextButton.icon(
+                                        onPressed: () => resetMember(s, m),
+                                        icon: const Icon(Icons.key),
+                                        label: const Text(
+                                          'စကားဝှက် ပြန်သတ်မှတ်ရန်',
+                                        ),
                                       ),
-                                      child: const Text('အားလုံးထွက်ရန်'),
-                                    ),
-                                  ],
-                                ),
-                                for (final m in s['original_members'])
-                                  ListTile(
-                                    title: Text(
-                                      "${m['name']} • ${m['role'] == 'manager' ? 'ဆိုင်ရှင်' : 'ဝန်ထမ်း'}",
-                                    ),
-                                    subtitle: Text(m['login']),
-                                    trailing: Switch(
-                                      value: !m['admin_blocked'],
-                                      onChanged: (x) => confirm(
-                                        "${m['name']} ကို ${x ? 'ပြန်ဖွင့်' : 'ပိတ်'}မလား။",
-                                        {
-                                          'action': 'block',
-                                          'shop': s['id'],
-                                          'id': m['id'],
-                                          'block': !x,
-                                        },
-                                      ),
+                                    ],
+                                  ),
+                                  trailing: Switch(
+                                    value: !m['admin_blocked'],
+                                    onChanged: (x) => confirm(
+                                      "${m['name']} ကို ${x ? 'ပြန်ဖွင့်' : 'ပိတ်'}မလား။",
+                                      {
+                                        'action': 'block',
+                                        'shop': s['id'],
+                                        'id': m['id'],
+                                        'block': !x,
+                                      },
                                     ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
+                        ),
                       ExpansionTile(
                         title: const Text('လုပ်ဆောင်မှု မှတ်တမ်း'),
                         children: [

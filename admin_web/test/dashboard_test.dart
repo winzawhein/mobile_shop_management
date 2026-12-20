@@ -15,6 +15,16 @@ class Fake extends AdminApi {
         <String, dynamic>{
           'id': 'a',
           'admin_version': 1,
+          'original_members': [
+            {
+              'admin_blocked': false,
+              'name': 'Owner',
+              'role': 'manager',
+              'login': 'one@example.com',
+            },
+          ],
+          'original_sessions': [],
+          'device_limit': 5,
           'enabled': true,
           'name': 'FAST FIX',
           'ff_members': [
@@ -29,6 +39,24 @@ class Fake extends AdminApi {
 }
 
 void main() {
+  for (final w in [390.0, 1440.0]) {
+    testWidgets('Java status filters at $w', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(w, 950);
+      addTearDown(t.view.reset);
+      await t.pumpWidget(AdminApp(api: Fake()));
+      await t.pumpAndSettle();
+      await t.tap(find.text('အကောင့်ဝင်မည်'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Original Java'));
+      await t.pumpAndSettle();
+      expect(find.text('FAST FIX'), findsOneWidget);
+      await t.tap(find.text('ပိတ်ထား'));
+      await t.pumpAndSettle();
+      expect(find.text('ဆိုင်မတွေ့ပါ'), findsOneWidget);
+    });
+  }
+
   testWidgets('Notification requires confirmation and explicit audience', (
     t,
   ) async {

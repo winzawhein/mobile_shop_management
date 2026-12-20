@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show Random;
 import 'package:file_selector/file_selector.dart';
 import 'package:image/image.dart' as img;
 import 'dart:async';
@@ -11,11 +12,11 @@ part 'billing.dart';
 part 'notify.dart';
 part 'original.dart';
 
-const ink = Color(0xff271d40),
-    violet = Color(0xff613fc5),
-    paper = Color(0xfff6f5fb),
-    muted = Color(0xff706b82),
-    line = Color(0xffe8e5f0);
+const ink = Color(0xff112642),
+    violet = Color(0xff1559b5),
+    paper = Color(0xfff2f6fb),
+    muted = Color(0xff576d86),
+    line = Color(0xffdce5ef);
 const colors = [
   violet,
   Color(0xff08795d),
@@ -66,6 +67,13 @@ Widget panel(Widget child, {Color color = Colors.white, double pad = 20}) =>
       padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
         color: color,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0d0d2948),
+            blurRadius: 24,
+            offset: Offset(0, 7),
+          ),
+        ],
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: line),
       ),
@@ -89,6 +97,33 @@ class AdminApp extends StatelessWidget {
       fontFamily: 'Noto Myanmar',
       colorScheme: ColorScheme.fromSeed(seedColor: violet, primary: violet),
       scaffoldBackgroundColor: paper,
+      dividerTheme: const DividerThemeData(color: line, thickness: 1),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        elevation: 0,
+        margin: const EdgeInsets.only(top: 10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: line),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          minimumSize: const Size(0, 48),
+          side: const BorderSide(color: line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      appBarTheme: const AppBarThemeData(
+        backgroundColor: paper,
+        foregroundColor: ink,
+        centerTitle: false,
+        elevation: 0,
+      ),
+
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
@@ -253,55 +288,131 @@ class _Dashboard extends State<Dashboard> {
     });
   }
 
-  Widget loginPage() => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(18),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 435),
-        child: panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 19,
-            children: [
-              Center(child: brand()),
-              const Divider(color: line),
-              text('ဆိုင်များ စီမံရန်', 23),
-              text('စနစ်အုပ်ချုပ်သူ အကောင့်ဖြင့် ဝင်ပါ။', 14, muted),
-              TextField(
-                controller: email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'အီးမေးလ်',
-                  prefixIcon: Icon(Icons.mail_outline),
-                ),
-              ),
-              TextField(
-                controller: pass,
-                obscureText: hidden,
-                onSubmitted: (_) => login(),
-                decoration: InputDecoration(
-                  labelText: 'စကားဝှက်',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      hidden
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: () => setState(() => hidden = !hidden),
-                  ),
-                ),
-              ),
-              if (error.isNotEmpty) text(error, 13, colors[3]),
-              FilledButton(
-                onPressed: login,
-                child: const Text('အကောင့်ဝင်မည်'),
-              ),
-            ],
-          ),
-          pad: 32,
-        ),
+  Widget loginPage() => Container(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xff0b1834), Color(0xff12386b), Color(0xff116d7d)],
       ),
+    ),
+    child: Stack(
+      children: [
+        Positioned(top: -165, right: -100, child: orbit(500)),
+        Positioned(bottom: -220, left: -100, child: orbit(550)),
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 65,
+              children: [
+                if (MediaQuery.sizeOf(context).width > 940)
+                  SizedBox(
+                    width: 330,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.storefront_rounded,
+                          color: Color(0xff7aead8),
+                          size: 54,
+                        ),
+                        const SizedBox(height: 20),
+                        text('FAST FIX', 34, Colors.white, FontWeight.w900),
+                        text('ဆိုင်စီမံခန့်ခွဲမှု', 25, Colors.white),
+                        const SizedBox(height: 22),
+                        for (final item in [
+                          'ဆိုင်နှင့် ဝန်ထမ်းအကောင့်များ',
+                          'သက်တမ်းနှင့် ငွေပေးချေမှုများ',
+                          'အသိပေးစာနှင့် အက်ပ်ဆက်တင်များ',
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.check_circle_outline,
+                                  size: 18,
+                                  color: Color(0xff7aead8),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(child: text(item, 15, Colors.white)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                loginCard(),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+  Widget orbit(double size) => Container(
+    width: size,
+    height: size,
+    padding: const EdgeInsets.all(42),
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white12),
+    ),
+    child: Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white12),
+      ),
+    ),
+  );
+  Widget loginCard() => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 435),
+    child: panel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 19,
+        children: [
+          Center(child: brand()),
+          const Divider(color: line),
+          text('ဆိုင်များ စီမံရန်', 23),
+          text('စနစ်အုပ်ချုပ်သူ အကောင့်ဖြင့် ဝင်ပါ။', 14, muted),
+          TextField(
+            controller: email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'အီးမေးလ်',
+              prefixIcon: Icon(Icons.mail_outline),
+            ),
+          ),
+          TextField(
+            controller: pass,
+            obscureText: hidden,
+            onSubmitted: (_) => login(),
+            decoration: InputDecoration(
+              labelText: 'စကားဝှက်',
+              prefixIcon: const Icon(Icons.lock_outline),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () => setState(() => hidden = !hidden),
+              ),
+            ),
+          ),
+          if (error.isNotEmpty) text(error, 13, colors[3]),
+          FilledButton.icon(
+            icon: const Icon(Icons.arrow_forward_rounded),
+            onPressed: login,
+            label: const Text('အကောင့်ဝင်မည်'),
+          ),
+        ],
+      ),
+      pad: MediaQuery.sizeOf(context).width < 400 ? 22 : 32,
     ),
   );
   bool match(Data s, int i) =>
@@ -313,7 +424,7 @@ class _Dashboard extends State<Dashboard> {
         TextButton.icon(
           style: TextButton.styleFrom(
             backgroundColor: (history ? 1 : 0) == i
-                ? const Color(0xffefeaff)
+                ? const Color(0xffe4efff)
                 : null,
             alignment: Alignment.centerLeft,
             minimumSize: const Size(0, 48),
@@ -790,22 +901,77 @@ class _Dashboard extends State<Dashboard> {
               child: logged
                   ? Column(
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: SegmentedButton<bool>(
-                            segments: const [
-                              ButtonSegment(
-                                value: false,
-                                label: Text('Flutter'),
-                              ),
-                              ButtonSegment(
-                                value: true,
-                                label: Text('Original Java'),
+                        Container(
+                          color: const Color(0xff102847),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              if (MediaQuery.sizeOf(context).width > 600) ...[
+                                const Icon(
+                                  Icons.grid_view_rounded,
+                                  color: Color(0xff80e4ce),
+                                ),
+                                const SizedBox(width: 12),
+                                text(
+                                  'FAST FIX   /   ADMIN',
+                                  15,
+                                  Colors.white,
+                                  FontWeight.w800,
+                                ),
+                                const Spacer(),
+                              ],
+                              Expanded(
+                                flex: compact ? 3 : 1,
+                                child: Center(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white12,
+                                      borderRadius: BorderRadius.circular(15),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        for (final java in [false, true])
+                                          Expanded(
+                                            child: TextButton(
+                                              style: TextButton.styleFrom(
+                                                backgroundColor:
+                                                    javaMode == java
+                                                    ? Colors.white
+                                                    : Colors.transparent,
+                                                foregroundColor:
+                                                    javaMode == java
+                                                    ? ink
+                                                    : Colors.white,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(11),
+                                                ),
+                                              ),
+                                              onPressed: () => setState(
+                                                () => javaMode = java,
+                                              ),
+                                              child: FittedBox(
+                                                child: Text(
+                                                  java
+                                                      ? 'Original Java'
+                                                      : 'Flutter',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
-                            selected: {javaMode},
-                            onSelectionChanged: (v) =>
-                                setState(() => javaMode = v.first),
                           ),
                         ),
                         Expanded(
